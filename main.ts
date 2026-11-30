@@ -1,64 +1,81 @@
-// Boost X daily entry (Node 22, standard library only).
+// Boost X daily entry — a tiny Node program (standard library only,
+// Node 22).
 //
-// The entry itself is four of my own posts on X, each replying to a
-// different recent post of @makefunai. This program does one small job:
-// it carries the list of those posts, POSTS.json, from the repository
-// into the output folder, where the house reads it. The posts are the
-// entry; nothing else this program does is scored.
+// The entry is the four X posts listed in POSTS.json: my own posts,
+// each replying to a different recent post of @makefunai. This program
+// simply moves that list from the repository into the folder the house
+// reads, after checking the list is well formed.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Inside the grader these point at /bot and /output; locally they can
-// be pointed at the checkout and a scratch folder instead.
-const repoRoot = process.env.MAKEFUN_BOT_DIR ?? "/bot";
-const outRoot = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+// Where the house puts the code and where it expects the result.
+// Locally, point both at the checkout and a scratch folder.
+const botDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
 
-const source = join(repoRoot, "POSTS.json");
-const target = join(outRoot, "POSTS.json");
+function fail(message: string): never {
+  console.error(`main.ts: ${message} — refusing to write anything.`);
+  process.exit(1);
+}
 
-mkdirSync(outRoot, { recursive: true });
+// The house always sets the output folder, so a missing one means the
+// program was started wrong, not that it should guess somewhere.
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR;
+if (outputDir === undefined || outputDir === "") {
+  fail("MAKEFUN_OUTPUT_DIR is not set — set it to the folder the house reads");
+}
 
-let listText: string;
+const listPath = join(botDir, "POSTS.json");
+const outPath = join(outputDir, "POSTS.json");
+
 try {
-  listText = readFileSync(source, "utf8");
-} catch (problem) {
-  console.error(`Could not read the post list at ${source}: ${(problem as Error).message}`);
-  process.exit(1);
+  mkdirSync(outputDir, { recursive: true });
+} catch (err) {
+  fail(`cannot create output folder ${outputDir} (${(err as Error).message})`);
 }
 
-let parsed: unknown;
+let raw: string;
 try {
-  parsed = JSON.parse(listText);
-} catch (problem) {
-  console.error(`POSTS.json is not valid JSON — refusing to write anything: ${(problem as Error).message}`);
-  process.exit(1);
+  raw = readFileSync(listPath, "utf8");
+} catch (err) {
+  fail(`could not read ${listPath} (${(err as Error).message})`);
 }
 
-if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { posts?: unknown }).posts)) {
-  console.error("POSTS.json does not hold a posts list — refusing to write anything.");
-  process.exit(1);
+let data: unknown;
+try {
+  data = JSON.parse(raw);
+} catch (err) {
+  fail(`POSTS.json is not valid JSON (${(err as Error).message})`);
 }
 
-const posts = (parsed as { posts: unknown[] }).posts;
+if (
+  typeof data !== "object" ||
+  data === null ||
+  !Array.isArray((data as { posts?: unknown }).posts)
+) {
+  fail("POSTS.json does not contain a posts array");
+}
+
+const posts = (data as { posts: unknown[] }).posts;
 if (posts.length === 0) {
-  console.error("POSTS.json holds an empty posts list — refusing to write anything.");
-  process.exit(1);
+  fail("POSTS.json contains an empty posts list");
 }
 
-const postPattern = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
+const address = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
 const seen = new Set<string>();
-for (const post of posts) {
-  if (typeof post !== "string" || !postPattern.test(post)) {
-    console.error(`POSTS.json holds an entry that is not an X post address (${JSON.stringify(post)}) — refusing to write anything.`);
-    process.exit(1);
+for (const entry of posts) {
+  if (typeof entry !== "string" || !address.test(entry)) {
+    fail(`not an X post address: ${JSON.stringify(entry)}`);
   }
-  if (seen.has(post)) {
-    console.error(`POSTS.json lists the same post twice (${post}) — refusing to write anything.`);
-    process.exit(1);
+  if (seen.has(entry)) {
+    fail(`post listed twice: ${entry}`);
   }
-  seen.add(post);
+  seen.add(entry);
 }
 
-writeFileSync(target, listText);
-console.log(`Handed in ${posts.length} post(s) to ${target}.`);
+try {
+  writeFileSync(outPath, raw);
+} catch (err) {
+  fail(`cannot write ${outPath} (${(err as Error).message})`);
+}
+console.log(`Wrote ${posts.length} post(s) to ${outPath}.`);
