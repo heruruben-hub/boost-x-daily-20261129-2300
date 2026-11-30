@@ -27,11 +27,38 @@ try {
   process.exit(1);
 }
 
-const parsed = JSON.parse(listText);
-if (!Array.isArray(parsed.posts)) {
+let parsed: unknown;
+try {
+  parsed = JSON.parse(listText);
+} catch (problem) {
+  console.error(`POSTS.json is not valid JSON — refusing to write anything: ${(problem as Error).message}`);
+  process.exit(1);
+}
+
+if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { posts?: unknown }).posts)) {
   console.error("POSTS.json does not hold a posts list — refusing to write anything.");
   process.exit(1);
 }
 
+const posts = (parsed as { posts: unknown[] }).posts;
+if (posts.length === 0) {
+  console.error("POSTS.json holds an empty posts list — refusing to write anything.");
+  process.exit(1);
+}
+
+const postPattern = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
+const seen = new Set<string>();
+for (const post of posts) {
+  if (typeof post !== "string" || !postPattern.test(post)) {
+    console.error(`POSTS.json holds an entry that is not an X post address (${JSON.stringify(post)}) — refusing to write anything.`);
+    process.exit(1);
+  }
+  if (seen.has(post)) {
+    console.error(`POSTS.json lists the same post twice (${post}) — refusing to write anything.`);
+    process.exit(1);
+  }
+  seen.add(post);
+}
+
 writeFileSync(target, listText);
-console.log(`Handed in ${parsed.posts.length} post(s) to ${target}.`);
+console.log(`Handed in ${posts.length} post(s) to ${target}.`);
